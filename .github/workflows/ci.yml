@@ -25,14 +25,14 @@ concurrency:
 
 jobs:
   test:
-    name: "test / python-${{ matrix.python-version }}"
+    name: "ubuntu-latest / py${{ matrix.python-version }}"
     runs-on: ${{ matrix.runner }}
     env:
       PROGRESSIVE_DEPLOY_TOKEN: ${{ secrets.PAT }}
     strategy:
       fail-fast: false
       matrix:
-        runner: [[self-hosted, Linux, X64, sam-workstation]]
+        runner: [ubuntu-latest]
         python-version: ["3.11"]
 
     steps:
