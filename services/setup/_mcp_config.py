@@ -418,10 +418,14 @@ class McpConfigStep:
             return False
 
         console.print("[yellow]Claude Code CLI not detected.[/]")
-        if not questionary.confirm(
-            "Install Claude Code CLI now?",
-            default=True,
-        ).ask():
+        try:
+            confirmed = questionary.confirm(
+                "Install Claude Code CLI now?",
+                default=True,
+            ).ask()
+        except EOFError:  # stdin chiuso (CI, pipe): nessuna installazione, si prosegue col file
+            confirmed = False
+        if not confirmed:
             return False
 
         installed = False
