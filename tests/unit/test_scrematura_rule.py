@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import pytest
+
 from services.scrematura.models import Outcome, RejectCode
 from services.scrematura.rule import RULE_VERSION, decide
-
 from tests.unit._scrematura import PROPS, extraction
 
 
