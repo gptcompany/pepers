@@ -1730,8 +1730,10 @@ class TestPipelineConstants:
         }
 
     def test_stage_params_extractor_mapping(self):
+        # force_parser aggiunto di proposito dal 761ba43 (override del parser RAG).
         assert STAGE_PARAMS["extractor"] == {
-            "paper_id": "paper_id", "max_papers": "max_papers", "force": "force",
+            "paper_id": "paper_id", "max_papers": "max_papers",
+            "force_parser": "force_parser", "force": "force",
         }
 
 
@@ -2301,13 +2303,16 @@ class TestHealthCheckDetails:
 
     @patch("services.orchestrator.pipeline.requests.get")
     def test_health_timeout_value(self, mock_get, initialized_db):
-        """Health checks use timeout=5 for services, timeout=3 for external."""
+        """Health checks use timeout=5 for services and for external deps.
+
+        External timeout default raised 3 -> 5 by 761ba43 (RP_ORCHESTRATOR_EXTERNAL_HEALTH_TIMEOUT).
+        """
         runner = PipelineRunner(str(initialized_db))
         mock_get.return_value = MagicMock(status_code=200)
         mock_get.return_value.json.return_value = {"status": "ok"}
         runner.get_services_health()
-        # First 5 calls are service health (timeout=5), next 3 are external (timeout=3)
+        # First 5 calls are service health, next 3 are external (default 5.0)
         for call in mock_get.call_args_list[:5]:
             assert call[1]["timeout"] == 5
         for call in mock_get.call_args_list[5:]:
-            assert call[1]["timeout"] == 3
+            assert call[1]["timeout"] == 5.0
