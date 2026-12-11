@@ -9,11 +9,6 @@ on:
       - "LICENSE"
       - "catalog-info.yaml"
   pull_request:
-    paths-ignore:
-      - "*.md"
-      - "docs/**"
-      - "LICENSE"
-      - "catalog-info.yaml"
   workflow_dispatch:
 
 permissions:
@@ -101,43 +96,24 @@ jobs:
           echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           echo "build_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
 
-      - name: Resolve dispatch token via dotenvx (self-hosted fallback)
-        id: tokens
-        env:
-          RP_VERSION: ${{ steps.meta.outputs.version }}
-          RP_COMMIT_SHA: ${{ steps.meta.outputs.sha }}
-          RP_BUILD_AT: ${{ steps.meta.outputs.build_at }}
-        run: |
-          TOKEN="${{ secrets.PAT }}"
-          if [[ -z "$TOKEN" ]] && command -v dotenvx &> /dev/null && [[ -f .env ]]; then
-             echo "Resolving token via dotenvx on self-hosted runner..."
-             TOKEN=$(dotenvx get GITHUB_PAT || dotenvx get PAT || true)
-          fi
-          if [[ -n "$TOKEN" ]]; then
-            echo "pd_token=$TOKEN" >> "$GITHUB_OUTPUT"
-            echo "::add-mask::$TOKEN"
-          fi
-
       - name: Trigger progressive-deploy build
         id: progressive_dispatch
-        env:
-          PD_TOKEN: ${{ steps.tokens.outputs.pd_token }}
-        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && env.PD_TOKEN != ''
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && env.PROGRESSIVE_DEPLOY_TOKEN != ''
         continue-on-error: true
         uses: peter-evans/repository-dispatch@v3
         with:
-          token: ${{ steps.tokens.outputs.pd_token }}
+          token: ${{ secrets.PAT }}
           repository: gptcompany/progressive-deploy
           event-type: pepers-build
           client-payload: >-
             {"ref":"${{ github.sha }}","version":"${{ steps.meta.outputs.version }}","commit_sha":"${{ steps.meta.outputs.sha }}","build_at":"${{ steps.meta.outputs.build_at }}","source_repo":"${{ github.repository }}","source_ref":"${{ github.ref_name }}","source_sha":"${{ github.sha }}","source_workflow":"${{ github.workflow }}"}
 
       - name: Warn if progressive-deploy dispatch was skipped
-        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tokens.outputs.pd_token == ''
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && env.PROGRESSIVE_DEPLOY_TOKEN == ''
         run: |
           echo "::warning::Skipping progressive-deploy dispatch because PAT is not configured for this workflow."
 
       - name: Warn if progressive-deploy dispatch failed
-        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tokens.outputs.pd_token != '' && steps.progressive_dispatch.outcome == 'failure'
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && env.PROGRESSIVE_DEPLOY_TOKEN != '' && steps.progressive_dispatch.outcome == 'failure'
         run: |
           echo "::warning::progressive-deploy dispatch failed. Check PAT validity/scope and access to gptcompany/progressive-deploy."
