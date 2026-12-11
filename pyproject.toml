@@ -14,6 +14,7 @@ dependencies = [
     "apprise==1.9.7",
     "mcp==1.26.0",
     "prometheus-client==0.24.1",
+    "markdown-it-py==4.0.0",
 ]
 
 [project.scripts]
