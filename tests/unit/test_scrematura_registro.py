@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from services.scrematura.models import Decision, Outcome
 from services.scrematura.registro import (
     REGISTRY_PATH,
     RegistryEntry,
@@ -72,3 +73,100 @@ def test_naive_timestamp_is_refused():
             decision=decide(a, b),
             recorded_at=AT.replace(tzinfo=None),
         )
+
+
+def _review(paper_id: str = "arxiv:2401.00001") -> Decision:
+    return Decision(
+        paper_id=paper_id,
+        outcome=Outcome.HUMAN_REVIEW,
+        reject_codes=(),
+        disagreements=(),
+        rule_version=RULE_VERSION,
+    )
+
+
+def _digests() -> tuple:
+    from services.scrematura.models import ResponseDigest
+
+    return (
+        ResponseDigest(extractor="claude", sha256="a" * 64, length=10),
+        ResponseDigest(extractor="codex", sha256="b" * 64, length=12),
+    )
+
+
+def test_out_of_schema_entry_is_appended_and_read_back(tmp_path):
+    path = tmp_path / "registro.jsonl"
+    entry = RegistryEntry(
+        extractions=None,
+        faults=("codex: blocchi json: 2",),
+        responses=_digests(),
+        decision=_review(),
+        recorded_at=AT,
+    )
+    append_entry(entry, path)
+    assert read_entries(path) == [entry]
+    row = json.loads(path.read_text(encoding="utf-8"))
+    assert row["extractions"] is None
+    assert row["faults"] == ["codex: blocchi json: 2"]
+    assert [r["sha256"] for r in row["responses"]] == ["a" * 64, "b" * 64]
+
+
+def test_entry_from_screening_keeps_faults_and_digests():
+    from services.scrematura.extract import Screening
+    from services.scrematura.registro import entry_from_screening
+
+    s = Screening(
+        decision=_review(),
+        extractions=None,
+        faults=("claude: x",),
+        responses=_digests(),
+    )
+    entry = entry_from_screening(s, AT)
+    assert (entry.extractions, entry.faults, entry.responses) == (
+        None,
+        ("claude: x",),
+        _digests(),
+    )
+    assert entry.decision == s.decision
+    assert entry.recorded_at == AT
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"extractions": None, "responses": "digests"},  # fuori schema senza il motivo
+        {"extractions": None, "faults": ("codex: x",)},  # senza impronta della risposta
+        {"faults": ("codex: x",), "responses": "digests"},  # motivo con due estrazioni
+    ],
+)
+def test_out_of_schema_needs_faults_and_digests_without_extractions(fields):
+    a, b = extraction("claude"), extraction("codex")
+    data = {"extractions": (a, b), "decision": _review(), "recorded_at": AT}
+    data.update(fields)
+    if "responses" in data:
+        data["responses"] = _digests()
+    with pytest.raises(ValidationError):
+        RegistryEntry(**data)
+
+
+@pytest.mark.parametrize("outcome", [Outcome.PASS, Outcome.REJECT])
+def test_out_of_schema_is_only_human_review(outcome):
+    decision = _review().model_copy(update={"outcome": outcome})
+    with pytest.raises(ValidationError):
+        RegistryEntry(
+            extractions=None,
+            faults=("codex: x",),
+            responses=_digests(),
+            decision=decision,
+            recorded_at=AT,
+        )
+
+
+@pytest.mark.parametrize(
+    ("sha", "length"), [("A" * 64, 1), ("a" * 63, 1), ("a" * 64, 0)]
+)
+def test_response_digest_is_strict(sha, length):
+    from services.scrematura.models import ResponseDigest
+
+    with pytest.raises(ValidationError):
+        ResponseDigest(extractor="codex", sha256=sha, length=length)
