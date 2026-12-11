@@ -1199,7 +1199,10 @@ class TestExtractorHandler:
         resp = handler.handle_process({"paper_id": 1})
         assert resp["success"] is True
         assert resp["papers_processed"] == 1
-        mock_rag.assert_called_once_with(Path("/tmp/p.pdf"), "paper:1", "http://rag")
+        # force inoltrato al servizio RAG dal 2abde40/e46d493 (05/04).
+        mock_rag.assert_called_once_with(
+            Path("/tmp/p.pdf"), "paper:1", "http://rag", force=False
+        )
 
     def test_handle_process_paper_not_found(self, initialized_db):
         handler = ExtractorHandler.__new__(ExtractorHandler)
