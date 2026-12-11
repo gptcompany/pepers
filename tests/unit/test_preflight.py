@@ -20,6 +20,8 @@ class TestCheckExternalHealth:
     def setup_method(self):
         self.runner = PipelineRunner.__new__(PipelineRunner)
         self.runner.db_path = ":memory:"
+        # __new__ salta __init__: l'attributo nasce lì dal 761ba43 (default 5 s).
+        self.runner.external_health_timeout = 5.0
 
     @patch("services.orchestrator.pipeline.requests.get")
     def test_all_healthy(self, mock_get):
@@ -311,6 +313,7 @@ class TestServicesHealthIncludesExternal:
 
         runner = PipelineRunner.__new__(PipelineRunner)
         runner.db_path = ":memory:"
+        runner.external_health_timeout = 5.0
         result = runner.get_services_health()
 
         assert "external" in result
