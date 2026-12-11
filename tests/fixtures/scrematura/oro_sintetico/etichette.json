@@ -1,0 +1,30 @@
+{
+  "synthetic": true,
+  "note": "Oro SINTETICO per il test del meccanismo: non è etichettato dall'operatore e non misura la regola sui paper veri.",
+  "labels": [
+    {
+      "paper_id": "sintetico:1",
+      "outcome": "pass",
+      "reject_codes": []
+    },
+    {
+      "paper_id": "sintetico:2",
+      "outcome": "scarto",
+      "reject_codes": [
+        "P3"
+      ]
+    },
+    {
+      "paper_id": "sintetico:3",
+      "outcome": "pass",
+      "reject_codes": []
+    },
+    {
+      "paper_id": "sintetico:4",
+      "outcome": "scarto",
+      "reject_codes": [
+        "P4"
+      ]
+    }
+  ]
+}

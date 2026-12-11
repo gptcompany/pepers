@@ -1,0 +1,11 @@
+{
+  "rule_version": "1",
+  "prompt_version": "sintetico-1",
+  "metrics": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 1,
+    "precision": 0.5,
+    "recall": 0.5
+  }
+}
