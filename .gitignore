@@ -3,7 +3,8 @@ __pycache__/
 *.pyo
 
 # Data
-data/
+data/*
+!data/scrematura/
 *.db
 *.db-journal
 
