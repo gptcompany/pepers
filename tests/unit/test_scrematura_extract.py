@@ -157,3 +157,68 @@ def test_prompt_hash_is_bound_to_version():
 
 def test_response_example_matches_schema():
     ExtractedProperties.model_validate_json(json.dumps(RESPONSE_EXAMPLE))
+
+
+def _sha(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _fenced(*blocks: str, info: str = "json") -> str:
+    body = "\n\n".join(f"```{info}\n{b}\n```" for b in blocks)
+    return f"Ecco le proprietà estratte.\n\n{body}\n\nFine della risposta."
+
+
+@pytest.mark.parametrize("info", ["json", "JSON", ""])
+def test_single_json_block_with_text_around_is_read(monkeypatch, info):
+    _llm(monkeypatch, _answer(), _fenced(_answer(), info=info))
+    s = screen(PAPER, TEXT)
+    assert s.decision.outcome is Outcome.PASS
+    assert s.faults == ()
+
+
+@pytest.mark.parametrize(
+    ("bad", "fault"),
+    [
+        (_fenced(_answer(), _answer()), "blocchi json: 2"),  # ambiguo: fallisce chiuso
+        (_fenced(_answer(), info="python"), "blocchi json: 0"),
+        ("Nessun blocco qui.", "blocchi json: 0"),
+        (
+            _fenced(_answer(p1=_true("citazione inventata"))),
+            "p1 citazione assente dal testo",
+        ),
+        (_fenced(_answer(drop="p6")), "schema missing in p6"),
+        (
+            _answer(drop="p6"),
+            "schema missing in p6",
+        ),  # json valido: niente ricerca di blocchi
+    ],
+)
+def test_fenced_answer_out_of_schema_names_the_fault(monkeypatch, bad, fault):
+    _llm(monkeypatch, _answer(), bad)
+    s = screen(PAPER, TEXT)
+    assert s.decision.outcome is Outcome.HUMAN_REVIEW
+    assert s.extractions is None
+    assert s.faults == (f"codex: {fault}",)
+
+
+def test_each_response_is_kept_as_hash_and_length(monkeypatch):
+    bad = "non è json"
+    _llm(monkeypatch, _answer(), bad)
+    s = screen(PAPER, TEXT)
+    assert [(r.extractor, r.sha256, r.length) for r in s.responses] == [
+        ("claude", _sha(_answer()), len(_answer())),
+        ("codex", _sha(bad), len(bad)),
+    ]
+
+
+def test_screen_calls_the_cli_wrappers_with_their_real_signature(monkeypatch):
+    from unittest.mock import create_autospec
+
+    from shared import llm
+
+    for name in ("call_claude_cli", "call_codex_cli"):
+        fake = create_autospec(getattr(llm, name), return_value=_answer())
+        monkeypatch.setattr(extract, name, fake)
+    assert screen(PAPER, TEXT).decision.outcome is Outcome.PASS
+    for name in ("call_claude_cli", "call_codex_cli"):
+        getattr(extract, name).assert_called_once()
