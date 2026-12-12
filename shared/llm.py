@@ -92,20 +92,21 @@ def call_cli(
     if cfg.get("extra_args"):
         cmd.extend(cfg["extra_args"])
 
+    # Providers without a system flag (gemini_cli, codex_cli) get system prepended
+    full_prompt = prompt
+    if not cfg.get("system_flag") and system:
+        full_prompt = f"{system}\n\n---\n\n{prompt}"
+
     # Input mode: "arg" appends prompt to cmd, "stdin" pipes it
     input_text = None
     if cfg["input_mode"] == "arg":
-        # For gemini_cli, system is prepended to prompt (no system flag)
-        full_prompt = prompt
-        if not cfg.get("system_flag") and system:
-            full_prompt = f"{system}\n\n---\n\n{prompt}"
         # If prompt_flag defined (e.g. "-p"), add it before the prompt text
         if cfg.get("prompt_flag"):
             cmd.extend([cfg["prompt_flag"], full_prompt])
         else:
             cmd.append(full_prompt)
     else:
-        input_text = prompt
+        input_text = full_prompt
 
     # Timeout
     if timeout is None:

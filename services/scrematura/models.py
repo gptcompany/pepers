@@ -78,3 +78,11 @@ class Decision(StrictModel):
     reject_codes: tuple[RejectCode, ...]
     disagreements: tuple[str, ...]
     rule_version: NonEmpty
+
+
+class ResponseDigest(StrictModel):
+    """Impronta di una risposta grezza: la risposta resta nel log del servizio, mai nel repo."""
+
+    extractor: Literal["claude", "codex"]
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    length: Annotated[int, Field(ge=1)]  # caratteri; una risposta vuota è errore CLI

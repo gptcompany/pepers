@@ -305,7 +305,8 @@ class TestLoadCliConfigs:
         from shared.llm import _load_cli_configs
 
         cfg = _load_cli_configs()["codex_cli"]
-        assert cfg["input_mode"] == "arg"
+        # stdin: un paper intero come argomento supera il limite Linux per argomento (E2BIG)
+        assert cfg["input_mode"] == "stdin"
         assert cfg["system_flag"] is None
         assert cfg["model_flag"] is None
 
@@ -371,8 +372,8 @@ class TestCallCli:
         assert "opus" in cmd
 
     @patch("shared.llm.subprocess.run")
-    def test_codex_cli_arg_mode(self, mock_run):
-        """codex_cli sends prompt as CLI arg (not stdin)."""
+    def test_codex_cli_stdin_mode(self, mock_run):
+        """codex_cli sends prompt via stdin, never as CLI arg (E2BIG on long papers)."""
         mock_run.return_value = MagicMock(
             returncode=0,
             stdout="codex output",
@@ -383,11 +384,20 @@ class TestCallCli:
         result = call_cli("codex_cli", "hello world")
         assert result == "codex output"
 
-        # Verify arg mode: prompt appended to cmd, no input=
         call_args = mock_run.call_args
-        cmd = call_args[0][0]
-        assert "hello world" in cmd
-        assert call_args[1].get("input") is None
+        assert call_args[0][0] == ["codex", "exec"]
+        assert call_args[1]["input"] == "hello world"
+        assert call_args[1]["stdin"] is None
+
+    @patch("shared.llm.subprocess.run")
+    def test_codex_cli_stdin_keeps_system_without_flag(self, mock_run):
+        """codex_cli has no system flag: system is prepended to the stdin prompt."""
+        mock_run.return_value = MagicMock(returncode=0, stdout="ok", stderr="")
+        from shared.llm import call_cli
+
+        call_cli("codex_cli", "prompt", system="system text")
+        assert mock_run.call_args[0][0] == ["codex", "exec"]
+        assert mock_run.call_args[1]["input"] == "system text\n\n---\n\nprompt"
 
     @patch("shared.llm.subprocess.run")
     @patch("shared.llm._get_gemini_api_key", return_value="fake-key")
