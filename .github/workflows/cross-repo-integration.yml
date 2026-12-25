@@ -36,16 +36,23 @@ jobs:
       - name: Resolve trigger metadata
         id: meta
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PAYLOAD_SHA: ${{ github.event.client_payload.source_sha }}
+          PAYLOAD_REF: ${{ github.event.client_payload.source_ref }}
+          INPUT_SERVICE: ${{ inputs.source_service }}
+          INPUT_REF: ${{ inputs.source_ref }}
         run: |
-          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
-            echo "service=${{ github.event.action == 'cas-service-update' && 'cas-service' || 'rag-service' }}" >> "$GITHUB_OUTPUT"
-            echo "source_sha=${{ github.event.client_payload.source_sha || '' }}" >> "$GITHUB_OUTPUT"
-            echo "source_ref=${{ github.event.client_payload.source_ref || '' }}" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "repository_dispatch" ]; then
+            [ "$EVENT_ACTION" = "cas-service-update" ] && service=cas-service || service=rag-service
+            sha="$PAYLOAD_SHA" ref="$PAYLOAD_REF"
           else
-            echo "service=${{ inputs.source_service }}" >> "$GITHUB_OUTPUT"
-            echo "source_sha=" >> "$GITHUB_OUTPUT"
-            echo "source_ref=${{ inputs.source_ref }}" >> "$GITHUB_OUTPUT"
+            service="$INPUT_SERVICE" sha="" ref="$INPUT_REF"
           fi
+          # one line per output: a newline in a value would write a second key
+          printf 'service=%s\nsource_sha=%s\nsource_ref=%s\n' \
+            "$service" "${sha//[$'\r\n']/}" "${ref//[$'\r\n']/}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -74,9 +81,11 @@ jobs:
       - name: Probe updated dependency service health
         continue-on-error: true
         shell: bash
+        env:
+          SERVICE: ${{ steps.meta.outputs.service }}
         run: |
           set -euo pipefail
-          case "${{ steps.meta.outputs.service }}" in
+          case "$SERVICE" in
             cas-service) URL="http://localhost:8769/health" ;;
             rag-service) URL="http://localhost:8767/health" ;;
             *) echo "Unknown service"; exit 1 ;;
@@ -107,12 +116,17 @@ jobs:
 
       - name: Summary
         if: always()
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SERVICE: ${{ steps.meta.outputs.service }}
+          SOURCE_REF: ${{ steps.meta.outputs.source_ref }}
+          SOURCE_SHA: ${{ steps.meta.outputs.source_sha }}
         run: |
           {
             echo "## Cross-Repo Integration Validation"
             echo
-            echo "- Trigger: ${{ github.event_name }}"
-            echo "- Source service: ${{ steps.meta.outputs.service }}"
-            echo "- Source ref: ${{ steps.meta.outputs.source_ref }}"
-            echo "- Source sha: ${{ steps.meta.outputs.source_sha }}"
+            echo "- Trigger: $EVENT_NAME"
+            echo "- Source service: $SERVICE"
+            echo "- Source ref: $SOURCE_REF"
+            echo "- Source sha: $SOURCE_SHA"
           } >> "$GITHUB_STEP_SUMMARY"
