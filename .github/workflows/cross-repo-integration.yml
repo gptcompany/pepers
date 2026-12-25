@@ -39,8 +39,8 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_ACTION: ${{ github.event.action }}
-          PAYLOAD_SHA: ${{ github.event.client_payload.source_sha }}
-          PAYLOAD_REF: ${{ github.event.client_payload.source_ref }}
+          PAYLOAD_SHA: ${{ github.event.client_payload.source_sha || '' }}
+          PAYLOAD_REF: ${{ github.event.client_payload.source_ref || '' }}
           INPUT_SERVICE: ${{ inputs.source_service }}
           INPUT_REF: ${{ inputs.source_ref }}
         run: |
