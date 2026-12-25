@@ -280,7 +280,7 @@ def validated_formula_db(initialized_db, sample_paper_row):
             "VALUES (?, ?, ?, ?, ?)",
             (
                 1,
-                r"f^* = \frac{p}{a} - \frac{q}{b}",
+                r"f = \frac{p}{a} - \frac{q}{b}",
                 "codegen_hash_1",
                 "Kelly criterion optimal bet fraction",
                 "validated",

@@ -5,7 +5,7 @@ Transforms LaTeX strings into executable code in three languages:
 - Rust (secondary) via codegen("Rust")
 - Python (always) via pycode()
 
-Uses SymPy's parse_latex (ANTLR backend) for LaTeX→Expr conversion.
+Uses SymPy's two LaTeX readers for LaTeX→Expr conversion (see two_readers).
 Per-language error isolation: one failure doesn't block others.
 """
 
@@ -16,10 +16,11 @@ import os
 import re
 
 import sympy
-from sympy.parsing.latex import parse_latex
+from sympy.core.function import AppliedUndef
 from sympy.printing.pycode import pycode
 from sympy.utilities.codegen import codegen
 
+from services.codegen.two_readers import read_formula
 from shared.models import LLMCodegenResult
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,10 @@ CODEGEN_FALLBACK_ORDER = os.environ.get(
     "RP_CODEGEN_FALLBACK_ORDER",
     os.environ.get("RP_LLM_FALLBACK_ORDER", "gemini_cli,codex_cli,claude_cli,openrouter,ollama"),
 ).split(",")
+
+_NOT_IN_C_OR_RUST = (
+    sympy.Sum, sympy.Product, sympy.Integral, sympy.Derivative, sympy.Limit,
+)
 
 _LLM_CODEGEN_SYSTEM = """You are a mathematical code generator. Given a LaTeX formula,
 produce equivalent Python/numpy code.
@@ -66,6 +71,7 @@ def clean_latex(latex: str) -> str:
                    r'\1', s)
     # 3. Remove spacing commands
     s = re.sub(r'\\[,;:!]', '', s)
+    s = re.sub(r'\\(?:neg)?(?:thin|med|thick)space', '', s)
     s = re.sub(r'\\(?:quad|qquad|hspace\{[^}]*\}|vspace\{[^}]*\})', '', s)
     # 4. Remove \left, \right (SymPy handles parens natively)
     s = re.sub(r'\\(?:left|right)\s*[.|\[\](){}\\|]?', '', s)
@@ -94,41 +100,12 @@ def clean_latex(latex: str) -> str:
     return s
 
 
-def _split_multiline(latex: str) -> str:
-    r"""Extract a single equation from multi-line LaTeX.
-
-    Layer 2: Handles \\-separated lines (align environments), \Rightarrow
-    prefixes, and equality chains (a = b = c → a = c).
-
-    Args:
-        latex: LaTeX string (environments already stripped).
-
-    Returns:
-        Single equation string suitable for parse_latex.
-    """
-    # Split on literal \\ (line breaks in align/gather environments)
-    if r'\\' in latex:
-        lines = [line.strip() for line in re.split(r'\\\\', latex) if line.strip()]
-        if lines:
-            latex = lines[-1]  # take last equation (usually the result)
-
-    # Remove \Rightarrow prefix (e.g. "⟹ y = f(x)")
-    latex = re.sub(r'^\\Rightarrow\s*', '', latex).strip()
-
-    # Equality chain: a = b = c → a = c (keep first and last parts)
-    parts = re.split(r'\s*=\s*', latex)
-    if len(parts) > 2:
-        latex = f"{parts[0]} = {parts[-1]}"
-
-    return latex
-
-
 def parse_formula(latex: str) -> sympy.Expr:
-    """Parse LaTeX to SymPy expression.
+    r"""Parse the whole LaTeX formula to a SymPy expression, or raise.
 
-    Uses ANTLR backend (default, more lenient).
-    Strips environment wrappers, math delimiters, and unsupported macros.
-    Layer 2: Splits multi-line equations and handles equality chains.
+    Strips environment wrappers, math delimiters, unsupported macros and the
+    closing punctuation mark. A formula is accepted only if two independent
+    readers agree on the whole of it.
 
     Args:
         latex: LaTeX formula string.
@@ -137,19 +114,49 @@ def parse_formula(latex: str) -> sympy.Expr:
         SymPy expression.
 
     Raises:
-        Exception: If parsing fails (SyntaxError, etc.).
+        Exception: If the formula is not convertible in full (arrays, several
+            lines, readers that fail or differ).
     """
+    # Stripped of the environment, cells and column spec would become factors
+    if re.search(r'\\begin\s*\{\s*\w*(?:array|matrix|cases)\*?\s*\}', latex):
+        raise ValueError("array, matrix or cases environment not supported")
     # Strip LaTeX environments
     cleaned = re.sub(r'\\begin\{[^}]+\}|\\end\{[^}]+\}', '', latex).strip()
     # Strip display math delimiters
     cleaned = re.sub(r'^\$\$|^\$|\$\$$|\$$', '', cleaned).strip()
-    # Layer 2: Multi-line split before macro cleanup
-    cleaned = _split_multiline(cleaned)
+    # Before clean_latex, which would join the lines into a product
+    lines = [line for line in re.split(r'\\\\', cleaned) if line.strip()]
+    if len(lines) > 1:
+        raise ValueError(f"multi-line formula not supported: {len(lines)} lines")
+    cleaned = lines[0].strip() if lines else ""
+    cleaned = re.sub(r'^\\Rightarrow\s*', '', cleaned)
     # Strip unsupported macros
     cleaned = clean_latex(cleaned)
+    # One closing mark belongs to the sentence; more of them are an ellipsis
+    cleaned = re.sub(r'\s*[.,;]$', '', cleaned)
     if not cleaned:
         raise ValueError("Empty LaTeX after cleanup")
-    return parse_latex(cleaned)  # type: ignore[return-value]
+
+    return read_formula(cleaned)  # type: ignore[return-value]
+
+
+def _right_side(expr: sympy.Basic) -> sympy.Basic:
+    """Layer 3: the side of an equality that becomes code (codegen takes no Eq).
+
+    Raises if the other side is more than a name: "a/b = c" would become "c".
+    """
+    if not isinstance(expr, sympy.Equality):
+        return expr
+    if not isinstance(expr.lhs, (sympy.Symbol, AppliedUndef)):
+        raise ValueError(f"left side is not a name, it would be lost: {expr.lhs}")
+    return expr.rhs
+
+
+def _reject_unprintable(expr: sympy.Expr, language: str) -> None:
+    """Raise on nodes with bounds or limits, which codegen prints as ``Sum(...)``."""
+    nodes = sorted({type(n).__name__ for n in expr.atoms(*_NOT_IN_C_OR_RUST)})
+    if nodes:
+        raise ValueError(f"{', '.join(nodes)} not supported in {language}")
 
 
 def _llm_codegen_python(latex: str, func_name: str) -> dict | None:
@@ -196,6 +203,7 @@ def generate_c99(expr: sympy.Expr, func_name: str) -> dict:
     Returns:
         {"code": str, "header": str, "variables": list[str]}
     """
+    _reject_unprintable(expr, "C99")
     variables = sorted(expr.free_symbols, key=str)
     result = codegen(
         (func_name, expr), "C99", func_name, header=False, empty=False
@@ -222,6 +230,7 @@ def generate_rust(expr: sympy.Expr, func_name: str) -> dict:
     Returns:
         {"code": str, "variables": list[str]}
     """
+    _reject_unprintable(expr, "Rust")
     variables = sorted(expr.free_symbols, key=str)
     result = codegen(
         (func_name, expr), "Rust", func_name, header=False, empty=False
@@ -267,7 +276,7 @@ def generate_all(latex: str, formula_id: int) -> list[dict]:
     func_name = f"formula_{formula_id}"
 
     try:
-        expr = parse_formula(latex)
+        expr = _right_side(parse_formula(latex))
     except Exception as e:
         logger.warning("parse_latex failed for formula %d: %s", formula_id, e)
         # Layer 5: LLM fallback for Python-only when parse_latex fails
@@ -292,10 +301,6 @@ def generate_all(latex: str, formula_id: int) -> list[dict]:
              "error": f"parse_latex: {e}"}
             for lang in ("c99", "rust", "python")
         ]
-
-    # Layer 3: Equality.rhs extraction — codegen can't handle Equality objects
-    if isinstance(expr, sympy.Equality):
-        expr = expr.rhs
 
     if not isinstance(expr, sympy.Expr):
         return [

@@ -9,7 +9,6 @@ import pytest
 import sympy
 
 from services.codegen.generators import (
-    _split_multiline,
     clean_latex,
     generate_all,
     generate_c99,
@@ -381,33 +380,6 @@ class TestCleanLatexEnhanced:
         result = clean_latex(r"x_{-} + y^{+}")
         assert "_{minus}" in result
         assert "^{plus}" in result
-
-
-# ===========================================================================
-# Layer 2: Multi-line splitting Tests
-# ===========================================================================
-
-
-class TestSplitMultiline:
-    """Tests for Layer 2 — _split_multiline()."""
-
-    def test_takes_last_line(self):
-        result = _split_multiline(r"a = b \\ c = d")
-        assert "c" in result
-        assert "d" in result
-
-    def test_removes_rightarrow(self):
-        result = _split_multiline(r"\Rightarrow y = f(x)")
-        assert r"\Rightarrow" not in result
-        assert "y" in result
-
-    def test_equality_chain(self):
-        result = _split_multiline("a = b = c")
-        assert result == "a = c"
-
-    def test_single_equation_unchanged(self):
-        result = _split_multiline("x^2 + 1")
-        assert result == "x^2 + 1"
 
 
 # ===========================================================================
