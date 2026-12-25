@@ -476,6 +476,13 @@ class TestAnalyzerHandlerValidation:
         AnalyzerHandler.handle_process(handler, {"max_papers": "ten"})
         handler.send_error_json.assert_called_once()
 
+    @pytest.mark.parametrize("paper_ids", ["1", 1, ["1"], [True], [None]])
+    def test_paper_ids_not_a_list_of_integers_returns_422(self, paper_ids):
+        handler = self._make_handler()
+        AnalyzerHandler.handle_process(handler, {"paper_ids": paper_ids})
+        handler.send_error_json.assert_called_once()
+        assert handler.send_error_json.call_args[0][2] == 422
+
     @patch("services.analyzer.main._query_papers", return_value=[])
     def test_no_papers_returns_empty_summary(self, mock_query):
         handler = self._make_handler()

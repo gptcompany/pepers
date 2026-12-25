@@ -57,6 +57,7 @@ class TestDiscoveryHandler:
         
         assert resp["papers_found"] == 1
         assert resp["papers_new"] == 1
+        assert resp["paper_ids"] == [1]
         assert resp["papers_enriched_s2"] == 1
         assert resp["papers_enriched_cr"] == 1
         assert len(resp["errors"]) == 0
@@ -85,6 +86,7 @@ class TestDiscoveryHandler:
         
         assert resp["papers_found"] == 1
         assert resp["papers_new"] == 0
+        assert resp["paper_ids"] == [1]
         assert len(resp["errors"]) == 0
 
     def test_handle_process_no_query(self, initialized_db):
