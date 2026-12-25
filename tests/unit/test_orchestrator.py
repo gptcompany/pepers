@@ -1716,7 +1716,8 @@ class TestPipelineConstants:
 
     def test_stage_params_analyzer_mapping(self):
         assert STAGE_PARAMS["analyzer"] == {
-            "paper_id": "paper_id", "max_papers": "max_papers", "force": "force",
+            "paper_id": "paper_id", "paper_ids": "paper_ids",
+            "max_papers": "max_papers", "force": "force",
         }
 
     def test_stage_params_validator_mapping(self):

@@ -1,8 +1,8 @@
 """Una corsa con query giudica solo i paper trovati da quella query (F-1253).
 
-L'orchestratore passa all'analyzer la query come ``topic`` del prompt, ma non
-quali paper giudicare. La prova usa l'orchestratore, il database e l'analyzer
-veri; sono finti la ricerca dei paper e il modello linguistico.
+L'orchestratore passa all'analyzer la query come ``topic`` del prompt e gli id
+dei paper che la discovery ha trovato. La prova usa l'orchestratore, il database
+e l'analyzer veri; sono finti la discovery, il trasporto HTTP e il modello.
 """
 
 from __future__ import annotations
@@ -20,9 +20,13 @@ from shared.db import transaction
 
 KELLY = "kelly criterion"
 BOOK = "limit order book"
+NIENTE = "nessun risultato"
+TRE = "tre risultati"
 TROVATI = {
     KELLY: ["2401.00001", "2401.00002"],
     BOOK: ["2402.00001", "2402.00002"],
+    NIENTE: [],
+    TRE: ["2403.00001", "2403.00002", "2403.00003"],
 }
 
 
@@ -42,7 +46,7 @@ def corsa(initialized_db):
 
     def servizio(url, params, **_):
         if "topic" not in params:
-            for arxiv_id in TROVATI[params["query"]]:
+            ids = [
                 upsert_paper(db, {
                     "arxiv_id": arxiv_id,
                     "title": f"Paper {arxiv_id}",
@@ -51,23 +55,28 @@ def corsa(initialized_db):
                     "categories": "[]",
                     "stage": "discovered",
                 })
-            return {"papers_found": len(TROVATI[params["query"]]), "errors": []}
+                for arxiv_id in TROVATI[params["query"]]
+            ]
+            trovati = {"papers_found": len(ids), "paper_ids": ids, "errors": []}
+            return trovati | esegui.risposta
         analyzer = AnalyzerHandler.__new__(AnalyzerHandler)
         analyzer.db_path = db
         return analyzer.handle_process(params)
 
-    def esegui(query: str, stages: int) -> list[tuple[str, str]]:
+    def esegui(query: str, stages: int, max_papers: int = 2) -> list[tuple[str, str]]:
         giudizi.clear()
         runner = PipelineRunner(db)
         with (
             patch.object(runner, "_call_service_with_retry", side_effect=servizio),
             patch("services.analyzer.main.fallback_chain", side_effect=llm),
         ):
-            esito = runner.run(query=query, stages=stages, max_papers=2)
+            esito = runner.run(query=query, stages=stages, max_papers=max_papers)
         assert esito["status"] == "completed", esito
+        esegui.analyzer = esito["results"].get("analyzer")
         return list(giudizi)
 
     esegui.db = db
+    esegui.risposta = {}
     return esegui
 
 
@@ -86,3 +95,25 @@ def test_la_seconda_query_non_giudica_i_paper_della_prima(corsa):
 def test_una_sola_query_giudica_i_suoi_paper(corsa):
     """Controllo: senza arretrati la catena di prova giudica i paper giusti."""
     assert sorted(corsa(KELLY, stages=2)) == [(t, KELLY) for t in TROVATI[KELLY]]
+
+
+@pytest.mark.parametrize(
+    ("query", "risposta"),
+    [(NIENTE, {}), (BOOK, {"paper_ids": None})],
+    ids=["la query non trova paper", "la discovery non dice quali"],
+)
+def test_senza_paper_trovati_non_si_giudica_l_arretrato(corsa, query, risposta):
+    corsa(KELLY, stages=1)
+    corsa.risposta = risposta
+
+    assert corsa(query, stages=2) == []
+
+
+def test_i_paper_trovati_ma_non_giudicati_restano_visibili(corsa):
+    [(giudicato, _)] = corsa(TRE, stages=2, max_papers=1)
+
+    with transaction(corsa.db) as conn:
+        righe = conn.execute("SELECT id, arxiv_id FROM papers").fetchall()
+    in_attesa = [r["id"] for r in righe if r["arxiv_id"] != giudicato]
+    assert len(in_attesa) == 2
+    assert sorted(corsa.analyzer["papers_waiting"]) == sorted(in_attesa)
