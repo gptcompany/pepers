@@ -14,8 +14,13 @@ Lark reads less: ``\sigma``, ``\pi``, subscripts with operators and anything
 ambiguous are refusals. It is experimental in SymPy 1.14.0, hence the pinned
 versions and the test that fails when they change.
 
-Agreement does not catch a mistake both readers make. One is refused by name: in
-``x^a_b`` they give the subscript to the exponent, TeX gives it to the base.
+Agreement does not catch a mistake both readers make. Two are known:
+
+- in ``x^a_b`` they give the subscript to the exponent, TeX gives it to the base:
+  refused by name;
+- in ``x^12`` they take the whole number, TeX takes one token (``x^{1}2``): ANTLR
+  reads the text once more with those braces written, and must not change its mind.
+  ``\frac`` needs no such check: both readers take single digits there, as TeX does.
 """
 
 from __future__ import annotations
@@ -75,4 +80,9 @@ def read_formula(latex: str) -> sympy.Basic:
     judge = _read("Lark", stripped, backend="lark")
     if not same_reading(expr, judge):
         raise ValueError(f"the two readers differ: ANTLR {expr}, Lark {judge}")
+    # Last, so that it can only refuse more. A command is one token for all three.
+    braced = re.sub(r"([_^])([^{\\])", r"\1{\2}", stripped)
+    as_tex = _read("ANTLR strict with the braces TeX implies", braced, strict=True)
+    if not same_reading(expr, as_tex):
+        raise ValueError(f"the braces TeX implies change the reading: {expr}, TeX {as_tex}")
     return expr
