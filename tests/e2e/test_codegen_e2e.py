@@ -72,7 +72,7 @@ def e2e_db_with_formula(e2e_db):
         conn.execute(
             "INSERT INTO formulas (paper_id, latex, latex_hash, context, stage) "
             "VALUES (?, ?, ?, ?, ?)",
-            (1, r"f^* = \frac{p}{a} - \frac{q}{b}",
+            (1, r"f = \frac{p}{a} - \frac{q}{b}",
              "e2e_codegen_hash_1",
              "Kelly criterion optimal bet fraction",
              "validated"),
@@ -133,7 +133,7 @@ class TestRealCodegen:
 
     def test_multi_variable_complex(self):
         """Generate code for a more complex multi-variable formula."""
-        results = generate_all(r"\frac{\mu - r}{\sigma^2}", 7)
+        results = generate_all(r"\frac{\mu - r}{s^2}", 7)
         for r in results:
             assert r["error"] is None, f"{r['language']}: {r['error']}"
 

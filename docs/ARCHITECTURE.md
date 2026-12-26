@@ -200,8 +200,8 @@ LaTeX→code conversion uses 5 cumulative layers to maximize success rate:
 | Layer | Fix | Recovery |
 |-------|-----|----------|
 | 1 | Enhanced `clean_latex()` — sizing cmds, `\parallel`, sign subscripts | parse_latex failures |
-| 2 | Multi-line split — `\\` lines, `\Rightarrow` prefix, equality chains | parse_latex failures |
-| 3 | `Equality.rhs` extraction | codegen output_args failures (C99/Rust) |
+| 2 | Two readers must agree — ANTLR strict and Lark (`two_readers.py`); arrays, several `\\` lines and anything either reader refuses or reads differently are errors with a reason | None (declared error; layer 5 may still produce Python) |
+| 3 | `Equality.rhs` extraction; a left side that is not a name is an error | codegen output_args failures (C99/Rust) |
 | 4 | `pycode(strict=False)` fallback | Function objects not printable |
 | 5 | LLM fallback (Python only) | Residual parse_latex failures |
 
