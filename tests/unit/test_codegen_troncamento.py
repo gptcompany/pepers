@@ -86,6 +86,17 @@ NON_CONVERTIBILI = {
     # I due lettori sbagliano insieme: il pedice è della base, non dell'esponente.
     "pedice-dopo-esponente-nudo": (r"y = x ^ a _ b", "exponent without braces"),
     "pedice-dopo-esponente-greco": (r"y = x^\alpha_{1}", "exponent without braces"),
+    # Senza graffe TeX prende un solo segno; i due lettori ne prendono di più.
+    "esponente-di-due-cifre": (r"y = x^12", "braces TeX implies"),
+    "esponente-di-due-cifre-con-spazi": (r"y = x _ { 1 } ^ 12", "braces TeX implies"),
+    "esponente-decimale": (r"y = (a + b)^1.5", "braces TeX implies"),
+    "esponente-con-apice": (r"y = e^a'", "braces TeX implies"),
+    "esponente-di-funzione": (r"y = \sin^12 x", "braces TeX implies"),
+    "estremo-di-somma": (r"y = \sum_{i=1}^12 i", "braces TeX implies"),
+    "estremo-di-prodotto": (r"y = \prod_{i=1}^12 i", "braces TeX implies"),
+    "estremo-superiore-di-integrale": (r"y = \int_0^12 x dx", "braces TeX implies"),
+    "estremo-inferiore-di-integrale": (r"y = \int_12^{20} x dx", "braces TeX implies"),
+    "base-di-logaritmo-con-pedice": (r"y = \log_a_b x", "braces TeX implies"),
     # Perdita di copertura accettata: Lark non le legge.
     "707": (FORMULA_707, "Lark cannot"),
     "sigma": (r"y = \sigma + 1", "Lark cannot"),

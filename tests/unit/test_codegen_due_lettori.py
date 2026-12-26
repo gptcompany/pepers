@@ -6,7 +6,7 @@ from importlib.metadata import version
 from unittest.mock import patch
 
 import pytest
-from sympy import Add, Eq, Mul, Pow, Symbol, log, symbols
+from sympy import Add, Eq, Mul, Pow, Rational, Sum, Symbol, log, symbols
 
 from services.codegen import two_readers
 from services.codegen.two_readers import read_formula, same_reading, strip_script_spaces
@@ -76,6 +76,15 @@ def test_ogni_altra_differenza_conta(antlr, lark):
         (r"y = x _ { b } ^ { a }", x_b**a),
         # Senza graffe il pedice è una sola lettera, come in TeX.
         (r"y = x_ab", Symbol("x_{a}") * b),
+        # Lo stesso per l'esponente, gli estremi e la frazione.
+        (r"y = x^2 \cdot a", x**2 * a),
+        (r"y = \sum_{x=1}^2a x", Sum(a * x, (x, 1, 2))),
+        (r"y = \frac123", Rational(3, 2)),
+        # Un comando è già un segno solo, e \frac porta con sé i suoi argomenti.
+        (r"y = x^\alpha", x ** Symbol("alpha")),
+        (r"y = x^\frac12", x ** Rational(1, 2)),
+        # Con le graffe il numero è tutto nell'esponente.
+        (r"y = x^{12}", x**12),
     ],
 )
 def test_i_due_lettori_insieme_leggono_giusto(latex, attesa):
