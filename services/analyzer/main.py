@@ -94,18 +94,24 @@ class AnalyzerHandler(BaseHandler):
         Request body:
             {
                 "paper_id": 42,        # Optional: analyze specific paper
+                "paper_ids": [42, 43],  # Optional: only these, [] means none;
+                                        # paper_id, if given, is selected instead
                 "topic": "limit order book microstructure",  # Optional topic override
                 "max_papers": 10,      # Optional: batch limit (default 10)
                 "force": false         # Optional: reprocess already scored papers
             }
 
         Returns:
-            Summary dict with counts and scoring details.
+            Summary dict with counts and scoring details. With paper_ids, when
+            at least one paper was selected, also "papers_waiting": those left
+            unjudged by the limit, the time budget or an LLM error; another
+            query judges them only if it finds them too.
         """
         start = time.time()
 
         # Parse request
         paper_id = data.get("paper_id")
+        paper_ids = data.get("paper_ids")
         topic = data.get("topic")
         max_papers: int = data.get("max_papers", self.max_papers_default)
         force = data.get("force", False)
@@ -115,6 +121,13 @@ class AnalyzerHandler(BaseHandler):
         ):
             self.send_error_json(
                 "'max_papers' must be integer 1-100", "VALIDATION_ERROR", 422
+            )
+            return None  # type: ignore[return-value]
+        if paper_ids is not None and not (
+            isinstance(paper_ids, list) and all(type(i) is int for i in paper_ids)
+        ):
+            self.send_error_json(
+                "'paper_ids' must be a list of integers", "VALIDATION_ERROR", 422
             )
             return None  # type: ignore[return-value]
         if topic is not None and not isinstance(topic, str):
@@ -132,7 +145,7 @@ class AnalyzerHandler(BaseHandler):
         db_path: str = self.db_path
 
         # Query papers
-        papers = _query_papers(db_path, paper_id, max_papers, force)
+        papers = _query_papers(db_path, paper_id, max_papers, force, paper_ids)
         if not papers:
             elapsed_ms = int((time.time() - start) * 1000)
             return {
@@ -272,7 +285,7 @@ class AnalyzerHandler(BaseHandler):
             last_provider, elapsed_ms,
         )
 
-        return {
+        summary = {
             "papers_analyzed": analyzed_count,
             "papers_accepted": accepted,
             "papers_rejected": rejected,
@@ -282,6 +295,16 @@ class AnalyzerHandler(BaseHandler):
             "errors": errors,
             "time_ms": elapsed_ms,
         }
+        if paper_ids is not None:
+            # LIMIT -1 is "no limit" in SQLite.
+            waiting = [p["id"] for p in _query_papers(db_path, None, -1, False, paper_ids)]
+            summary["papers_waiting"] = waiting
+            if waiting:
+                logger.warning(
+                    "Found by this query but not judged: %s. To judge one, call "
+                    "/process with its paper_id and topic=%r", waiting, topic,
+                )
+        return summary
 
 
 def _query_papers(
@@ -289,8 +312,12 @@ def _query_papers(
     paper_id: int | None,
     max_papers: int,
     force: bool,
+    paper_ids: list[int] | None = None,
 ) -> list:
-    """Query papers to analyze from the database."""
+    """Query papers to analyze from the database.
+
+    ``paper_ids`` restricts the batch to those papers; an empty list selects none.
+    """
     with transaction(db_path) as conn:
         if paper_id is not None:
             if force:
@@ -304,6 +331,13 @@ def _query_papers(
                     "SELECT * FROM papers WHERE id=? AND stage='discovered'",
                     (paper_id,),
                 )
+        elif paper_ids is not None:
+            cursor = conn.execute(
+                "SELECT * FROM papers WHERE stage='discovered' "
+                "AND id IN (SELECT value FROM json_each(?)) "
+                "ORDER BY created_at ASC LIMIT ?",
+                (json.dumps(paper_ids), max_papers),
+            )
         else:
             cursor = conn.execute(
                 "SELECT * FROM papers WHERE stage='discovered' "
