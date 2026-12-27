@@ -349,7 +349,8 @@ class DiscoveryHandler(BaseHandler):
             }
 
         Returns:
-            Summary dict with counts of found, new, enriched papers.
+            Summary dict with counts of found, new, enriched papers, and the ids
+            of the papers this query found (new or already in the database).
         """
         start = time.time()
 
@@ -385,6 +386,7 @@ class DiscoveryHandler(BaseHandler):
         papers_enriched_s2 = 0
         papers_enriched_cr = 0
         total_found = 0
+        paper_ids: list[int] = []
 
         # --- arXiv source ---
         if "arxiv" in sources:
@@ -406,6 +408,7 @@ class DiscoveryHandler(BaseHandler):
                 if paper_id is None:
                     errors.append(f"DB upsert failed: {arxiv_id}")
                     continue
+                paper_ids.append(paper_id)
 
                 # Track new vs updated
                 try:
@@ -468,6 +471,7 @@ class DiscoveryHandler(BaseHandler):
                 if paper_id is None:
                     errors.append(f"DB upsert failed: {oa_id}")
                     continue
+                paper_ids.append(paper_id)
 
                 try:
                     with transaction(db_path) as conn:
@@ -491,6 +495,7 @@ class DiscoveryHandler(BaseHandler):
             "sources": sources,
             "papers_found": total_found,
             "papers_new": papers_new,
+            "paper_ids": paper_ids,
             "papers_enriched_s2": papers_enriched_s2,
             "papers_enriched_cr": papers_enriched_cr,
             "errors": errors,

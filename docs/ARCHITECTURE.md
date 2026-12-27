@@ -239,6 +239,8 @@ Daily 8AM timer triggers Orchestrator (:8775)
   +-- Fetch paper metadata from SQLite
   +-- LLM fallback chain for topic-agnostic 5-criteria scoring (0-1.0 each)
   +-- Topic set via RP_ANALYZER_TOPIC (default: Kelly criterion)
+  +-- Run with a query: judges only the papers that query found (or the given paper_id);
+  |   topic = query unless given; those left out are in papers_waiting
   +-- Route: avg_score >= threshold (0.7) -> analyzed, else -> rejected
   +-- UPDATE papers [stage=analyzed|rejected, score=N, prompt_version=v2]
          |

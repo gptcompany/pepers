@@ -178,6 +178,7 @@ STAGE_PARAMS: dict[str, dict[str, str]] = {
     "discovery": {"query": "query", "max_papers": "max_results"},
     "analyzer": {
         "paper_id": "paper_id",
+        "paper_ids": "paper_ids",
         "max_papers": "max_papers",
         "force": "force",
     },
@@ -392,6 +393,17 @@ class PipelineRunner:
                             retry_on_timeout=retry_on_timeout,
                         )
                     _raise_for_semantic_stage_failure(stage_name, result)
+                    if stage_name == "discovery" and query:
+                        # The analyzer judges with this run's topic, so only
+                        # what this query found. No list means no papers, never
+                        # the whole backlog.
+                        found_ids = result.get("paper_ids")
+                        if found_ids is None:
+                            logger.warning(
+                                "Run %s: discovery returned no paper_ids, "
+                                "the analyzer will judge nothing", run_id,
+                            )
+                        params["paper_ids"] = found_ids or []
 
                     stage_duration = time.time() - stage_start
                     stage_ms = int(stage_duration * 1000)
